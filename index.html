@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#050506">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Darkc">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Chat anônimo</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -218,6 +225,7 @@ button.av{cursor:pointer;padding:0}
     <div class="sheet" role="dialog" aria-label="Menu">
       <h2 id="menuTitle"></h2>
       <button id="btnProfile" class="menu-item">Foto de perfil</button>
+      <button id="btnInstall" class="menu-item hidden">Instalar app</button>
       <button id="btnNotif" class="menu-item">Notificações</button>
       <button id="btnOut" class="menu-item">Sair da conta</button>
       <button id="btnAskDel" class="menu-item danger">Excluir conta</button>
@@ -268,7 +276,6 @@ button.av{cursor:pointer;padding:0}
 
 <div id="lightbox" class="hidden" role="dialog" aria-label="Foto ampliada"><img id="lbImg" alt=""></div>
 
-<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut,
@@ -298,10 +305,9 @@ const IMG_MAX_CHARS = 850000;
 const ONLINE_MS = 90000, BEAT_MS = 40000, TYPING_MS = 6000;
 const RETENTION_DAYS = 14;   // dias que uma conversa apagada "para todos" fica guardada antes de sumir de vez
 
-let OS = null;   // OneSignal (preenchido quando o SDK carrega)
-let me = null, myUid = null, unsubList = null, unsubMsgs = null, currentChat = null, firstRender = true;
+let me = null, myUid = null, unsubList = null, unsubMsgs = null, unsubBan = null, currentChat = null, firstRender = true;
 let myPhoto = null, roomPhoto = null;
-const photoCache = new Map();   // nick -> { uid, photo }
+const photoCache = new Map();   // uid -> foto
 
 /* ---------- utilidades de interface ---------- */
 function show(view){ for (const id of ["login","home","room"]) $(id).classList.toggle("hidden", id !== view); }
@@ -322,16 +328,13 @@ function setAvatar(el, name, photo){
   el.style.background = `hsl(${h} 38% 20%)`;
   el.style.color = `hsl(${h} 85% 78%)`;
 }
-async function getPhoto(nick, uid){
-  let e = photoCache.get(nick);
-  if (!e){
-    try {
-      const s = await getDoc(doc(db, "users", nick));
-      e = s.exists() ? { uid: s.data().uid, photo: s.data().photo || null } : { uid: null, photo: null };
-    } catch { e = { uid: null, photo: null }; }
-    photoCache.set(nick, e);
-  }
-  return e.uid === uid ? e.photo : null;
+async function getPhoto(uid){
+  if (photoCache.has(uid)) return photoCache.get(uid);
+  try {
+    const s = await getDoc(doc(db, "profiles", uid));
+    const p = s.exists() ? (s.data().photo || null) : null;
+    photoCache.set(uid, p); return p;
+  } catch { return null; }   // sem permissão (a pessoa ainda não escreveu para você): tenta de novo depois
 }
 const fmtTime = d => d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const same = (a, b) => a.toDateString() === b.toDateString();
@@ -367,6 +370,7 @@ function authError(e){
   if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found"))
     return "Nick ou senha incorretos.";
   if (c.includes("too-many-requests")) return "Muitas tentativas. Aguarde um pouco e tente de novo.";
+  if (c.includes("admin-restricted-operation") || c.includes("operation-not-allowed")) return "Cadastro fechado.";
   return "Algo deu errado. Tente novamente.";
 }
 function readLogin(){
@@ -392,20 +396,33 @@ async function doAuth(){
 $("btnAuth").onclick = doAuth;
 $("pass").addEventListener("keydown", e => { if (e.key === "Enter") doAuth(); });
 
+function kickBanned(){ $("loginErr").textContent = "Esta conta foi bloqueada."; signOut(auth); }
 onAuthStateChanged(auth, user => {
-  unsubList?.(); unsubMsgs?.(); currentChat = null; closeSheets();
+  unsubList?.(); unsubMsgs?.(); unsubBan?.(); unsubBan = null; currentChat = null; closeSheets();
   $("pass").value = "";
   photoCache.clear(); myPhoto = null;
-  if (!user) { stopBeat(); OS?.logout(); me = null; myUid = null; show("login"); return; }
+  if (!user) { stopBeat(); me = null; myUid = null; show("login"); return; }
   me = user.email.split("@")[0]; myUid = user.uid;
-  OS?.login(myUid);
+  // se o admin bloquear esta conta (agora ou antes), sai na hora
+  unsubBan = onSnapshot(doc(db, "banned", user.uid), s => { if (s.exists()) kickBanned(); }, () => {});
   $("whoami").textContent = "@" + me;
   $("menuTitle").textContent = "@" + me;
   setAvatar($("meAv"), me);
-  getDoc(doc(db, "users", me)).then(s => {
-    if (!s.exists() || myUid !== user.uid) return;
-    myPhoto = s.data().photo || null;
-    photoCache.set(me, { uid: myUid, photo: myPhoto });
+  getDoc(doc(db, "users", me)).then(async s => {
+    if (myUid !== user.uid) return;
+    if (!s.exists()){
+      setDoc(doc(db, "users", me), { uid: user.uid, createdAt: serverTimestamp() }).catch(() => {});
+    } else if (s.data().photo){
+      // move a foto antiga para o perfil privado
+      try {
+        await setDoc(doc(db, "profiles", user.uid), { photo: s.data().photo });
+        await updateDoc(doc(db, "users", me), { photo: deleteField() });
+      } catch {}
+    }
+    const ps = await getDoc(doc(db, "profiles", user.uid));
+    if (myUid !== user.uid) return;
+    myPhoto = ps.exists() ? (ps.data().photo || null) : null;
+    photoCache.set(myUid, myPhoto);
     setAvatar($("meAv"), me, myPhoto);
   }).catch(() => {});
   show("home");
@@ -418,13 +435,18 @@ onAuthStateChanged(auth, user => {
       const d = ch.doc.data(), u = d.updatedAt?.toMillis?.();
       if (!u || u <= (seen.get(ch.doc.id) || 0)) return;
       seen.set(ch.doc.id, u);
-      // (notificação agora vem por push do OneSignal)
+      if (!firstList && d.lastFrom && d.lastFrom !== myUid && !ch.doc.metadata.hasPendingWrites) discreetNotify();
     });
     firstList = false;
     const items = snap.docs.map(d => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (b.updatedAt?.seconds ?? 9e12) - (a.updatedAt?.seconds ?? 9e12));
     renderList(items);
-  }, () => {});
+  }, err => {
+    if (err.code !== "permission-denied") return;
+    const box = $("list"); box.textContent = "";
+    const p = document.createElement("div"); p.className = "empty"; p.textContent = "Esta conta não tem acesso.";
+    box.append(p);
+  });
 });
 
 /* ---------- lista de conversas ---------- */
@@ -443,7 +465,7 @@ function renderList(items){
     const b = document.createElement("button");
     b.className = "chat-item";
     const av = document.createElement("div"); av.className = "av"; setAvatar(av, other);
-    getPhoto(other, otherUid).then(p => { if (p) setAvatar(av, other, p); });
+    if (c.talked?.[otherUid] === true) getPhoto(otherUid).then(p => { if (p) setAvatar(av, other, p); });
     const meta = document.createElement("div"); meta.className = "meta";
     const n = document.createElement("b"); n.textContent = other;
     const s = document.createElement("span"); s.className = "prev"; s.textContent = c.lastText || "";
@@ -487,10 +509,6 @@ function openChat(otherNick, otherUid){
   $("roomName").textContent = otherNick;
   $("roomStatus").textContent = ""; $("roomStatus").classList.remove("live");
   setAvatar($("roomAv"), otherNick); roomPhoto = null;
-  getPhoto(otherNick, otherUid).then(p => {
-    if (currentChat !== chat) return;
-    roomPhoto = p; setAvatar($("roomAv"), otherNick, p);
-  });
   $("msgs").textContent = "";
   $("deadBanner").classList.add("hidden");
   $("composer").classList.remove("hidden");
@@ -512,10 +530,22 @@ function openChat(otherNick, otherUid){
     const rd = chat.data?.lastRead?.[otherUid]?.toMillis?.() || 0;
     if (rd !== chat.otherReadSeen){ chat.otherReadSeen = rd; if (chat.docs.length) renderMsgs(chat.docs); }
     markRead();
-  }, () => {}));
-  // presença da outra pessoa (online / visto por último)
-  chat.cleanups.push(onSnapshot(doc(db, "presence", otherUid), s => {
-    chat.presence = s.exists() ? s.data() : null; updateStatus();
+    // foto e "online" da outra pessoa só ficam visíveis depois que ela escreve para você
+    if (chat.data?.talked?.[otherUid] === true){
+      if (!chat.photoTried){
+        chat.photoTried = true;
+        getPhoto(otherUid).then(p => {
+          if (currentChat !== chat || !p) return;
+          roomPhoto = p; setAvatar($("roomAv"), otherNick, p);
+        });
+      }
+      if (!chat.presOn){
+        chat.presOn = true;
+        chat.cleanups.push(onSnapshot(doc(db, "presence", otherUid), ps => {
+          chat.presence = ps.exists() ? ps.data() : null; updateStatus();
+        }, () => { chat.presOn = false; }));
+      }
+    }
   }, () => {}));
   const tick = setInterval(updateStatus, 15000);
   chat.cleanups.push(() => clearInterval(tick));
@@ -606,6 +636,21 @@ function renderMsgs(docs){
   chat.lastIncoming = lastIncoming; markRead();
 }
 
+/* ---------- instalar como app ---------- */
+let installEvt = null;
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; });
+window.addEventListener("appinstalled", () => { installEvt = null; });
+function refreshInstallBtn(){ $("btnInstall").classList.toggle("hidden", isStandalone() || !(installEvt || isIOS)); }
+$("btnInstall").onclick = async () => {
+  if (installEvt){
+    installEvt.prompt();
+    try { await installEvt.userChoice; } catch {}
+    installEvt = null; closeSheets();
+  } else alert('No iPhone: toque em Compartilhar (quadrado com seta) e depois em "Adicionar à Tela de Início".');
+};
+
 /* ---------- botão "voltar" do celular ---------- */
 // mantém sempre uma entrada de reserva no histórico: o "voltar" fecha foto/janela, depois sai da conversa
 history.replaceState({ base: 1 }, "");
@@ -628,90 +673,67 @@ if (window.visualViewport){
   });
 }
 
-/* ---------- notificações push (OneSignal + Cloudflare Worker) ---------- */
-const DEBUG = location.search.includes("debug");   // abra o site com ?debug para diagnóstico
-const PUSH_URL = "https://darkc-push.eligozsama99k.workers.dev";
-const ONESIGNAL_APP_ID = "67660941-9892-4d3d-a22a-536a15409730";
-const BASE = location.pathname.replace(/[^/]*$/, "");   // "/" ou "/nome-do-repo/"
+/* ---------- notificações discretas (sem nome nem conteúdo) ---------- */
 const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
-
-window.OneSignalDeferred = window.OneSignalDeferred || [];
-OneSignalDeferred.push(async OneSignal => {
-  try {
-    await OneSignal.init({
-      appId: ONESIGNAL_APP_ID,
-      notifyButton: { enable: false },
-      allowLocalhostAsSecureOrigin: true
-    });
-    // com o app aberto e visível, não mostra a notificação
-    OneSignal.Notifications.addEventListener("foregroundWillDisplay", e => {
-      if (document.visibilityState === "visible") e.preventDefault();
-    });
-    OS = OneSignal;
-    if (myUid) OS.login(myUid);
-    refreshNotifBtn();
-    if (DEBUG) setTimeout(() => alert("OneSignal: permissao=" + OS.Notifications.permission + " | inscrito=" + OS.User.PushSubscription.optedIn + " | id externo=" + OS.User.externalId), 5000);
-  } catch (e) { if (DEBUG) alert("Erro ao iniciar OneSignal: " + (e && e.message ? e.message : e)); }
-});
-if (DEBUG) setTimeout(() => { if (!OS) alert("OneSignal nao iniciou. SDK carregado? " + (typeof window.OneSignal !== "undefined") + " | origem: " + location.origin); }, 8000);
-
+let swReg = null, pendingNotif = 0;
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then(r => { swReg = r; }).catch(() => {});
 const notifSupported = () => "Notification" in window && "serviceWorker" in navigator;
-const notifOn = () => !!OS && OS.Notifications.permission === true && OS.User.PushSubscription.optedIn === true;
-
+const notifOn = () => notifSupported() && lsGet("notif") === "1" && Notification.permission === "granted";
+async function discreetNotify(){
+  if (!notifOn() || document.visibilityState === "visible") return;
+  pendingNotif++;
+  try {
+    const reg = swReg || await navigator.serviceWorker.ready;
+    await reg.showNotification("Darkc", {
+      body: pendingNotif === 1 ? "1 notificação" : `${pendingNotif} notificações`,
+      tag: "darkc", renotify: true
+    });
+  } catch {}
+}
 function clearNotifs(){
+  pendingNotif = 0;
   if (!notifSupported()) return;
-  navigator.serviceWorker.getRegistrations()
-    .then(rs => rs.forEach(r => r.getNotifications().then(ns => ns.forEach(n => n.close()))))
+  navigator.serviceWorker.getRegistration()
+    .then(r => r && r.getNotifications({ tag: "darkc" }).then(ns => ns.forEach(n => n.close())))
     .catch(() => {});
 }
 function refreshNotifBtn(){
   const b = $("btnNotif");
-  if (!notifSupported()){ b.textContent = "Notificações indisponíveis neste navegador"; b.disabled = true; return; }
+  if (!notifSupported()){
+    b.textContent = (isIOS && !isStandalone()) ? "Para notificações, instale o app na tela inicial" : "Notificações indisponíveis neste navegador";
+    b.disabled = true; return;
+  }
   b.textContent = notifOn() ? "Desativar notificações" : "Ativar notificações";
 }
 $("btnNotif").onclick = async () => {
-  if (!OS) return alert("As notificações ainda estão carregando. Tente de novo em instantes.");
-  if (notifOn()){ await OS.User.PushSubscription.optOut(); refreshNotifBtn(); return; }
-  if (OS.Notifications.permission !== true){
-    await OS.Notifications.requestPermission();
-    if (OS.Notifications.permission !== true){
-      alert("Para ativar, permita as notificações deste site nas configurações do navegador.");
-      refreshNotifBtn(); return;
-    }
-  }
-  await OS.User.PushSubscription.optIn();
+  if (notifOn()){ lsSet("notif", "0"); refreshNotifBtn(); return; }
+  let perm = Notification.permission;
+  if (perm === "default") perm = await Notification.requestPermission();
+  if (perm === "granted"){
+    lsSet("notif", "1");
+    try {
+      const reg = swReg || await navigator.serviceWorker.ready;
+      await reg.showNotification("Darkc", { body: "Notificações ativadas", tag: "darkc-teste" });
+    } catch {}
+  } else alert("Para ativar, permita as notificações deste site nas configurações do navegador.");
   refreshNotifBtn();
 };
 
-// pede a permissão no primeiro toque (os navegadores exigem um toque do usuário)
+// pede a permissão logo no primeiro toque ao abrir o site (os navegadores exigem um toque do usuário)
 function armNotifAsk(){
-  if (!notifSupported() || Notification.permission !== "default" || lsGet("notifAsked") === "1") return;
+  if (!notifSupported()) return;
+  if (Notification.permission === "granted"){ if (lsGet("notif") === null) lsSet("notif", "1"); return; }
+  if (Notification.permission !== "default" || lsGet("notifAsked") === "1") return;
   const ask = async () => {
-    if (!OS) return;   // SDK ainda não carregou: espera o próximo toque
     document.removeEventListener("click", ask, true);
     lsSet("notifAsked", "1");
-    try { await OS.Notifications.requestPermission(); } catch {}
+    try { if (await Notification.requestPermission() === "granted") lsSet("notif", "1"); } catch {}
     refreshNotifBtn();
   };
   document.addEventListener("click", ask, true);
 }
 armNotifAsk();
-
-// avisa o Worker, que pede ao OneSignal para notificar o outro participante
-async function pushOther(chat){
-  try {
-    const token = await auth.currentUser.getIdToken();
-    const p = fetch(PUSH_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-      body: JSON.stringify({ chatId: chat.id }),
-      keepalive: true
-    });
-    if (DEBUG) { const r = await p; alert("Worker respondeu: " + r.status + " " + await r.text()); }
-    else p.catch(() => {});
-  } catch (e) { if (DEBUG) alert("Falha ao chamar o Worker: " + e); }
-}
 
 /* ---------- presença, digitando e lido ---------- */
 let beatTimer = null;
@@ -774,9 +796,9 @@ async function postMessage(chat, fields, preview){
     members: [myUid, chat.otherUid].sort(),
     names: { [myUid]: me, [chat.otherUid]: chat.other },
     updatedAt: serverTimestamp(), lastText: preview, lastFrom: myUid,
+    talked: { [myUid]: true },
     typing: { [myUid]: deleteField() }
   }, { merge: true });
-  pushOther(chat);
 }
 
 async function send(){
@@ -787,8 +809,6 @@ async function send(){
   catch { $("text").value = text; alert("Não foi possível enviar. Tente novamente."); }
 }
 $("btnSend").onclick = send;
-// tocar em enviar não tira o foco do campo: o teclado continua aberto (se estava aberto) e fica oculto (se você tinha fechado)
-["pointerdown", "mousedown"].forEach(ev => $("btnSend").addEventListener(ev, e => e.preventDefault()));
 $("text").addEventListener("keydown", e => { if (e.key === "Enter") send(); });
 
 /* ---------- fotos ---------- */
@@ -887,22 +907,22 @@ $("avatarFile").onchange = async e => {
   const b = $("btnChangePhoto"); b.disabled = true; b.textContent = "Salvando...";
   try {
     const photo = await makeAvatar(f);
-    await setDoc(doc(db, "users", me), { photo }, { merge: true });
-    myPhoto = photo; photoCache.set(me, { uid: myUid, photo });
+    await setDoc(doc(db, "profiles", myUid), { photo });
+    myPhoto = photo; photoCache.set(myUid, photo);
     setAvatar($("meAv"), me, photo); refreshProfile();
   } catch { $("profErr").textContent = "Não foi possível salvar a foto."; }
   finally { b.disabled = false; b.textContent = "Alterar foto"; }
 };
 $("btnRemovePhoto").onclick = async () => {
   try {
-    await updateDoc(doc(db, "users", me), { photo: deleteField() });
-    myPhoto = null; photoCache.set(me, { uid: myUid, photo: null });
+    await deleteDoc(doc(db, "profiles", myUid));
+    myPhoto = null; photoCache.set(myUid, null);
     setAvatar($("meAv"), me); refreshProfile();
   } catch { $("profErr").textContent = "Não foi possível remover a foto."; }
 };
 
 /* ---------- menu, sair e excluir conta ---------- */
-$("btnMenu").onclick = () => { refreshNotifBtn(); openSheet("sheetMenu"); };
+$("btnMenu").onclick = () => { refreshNotifBtn(); refreshInstallBtn(); openSheet("sheetMenu"); };
 $("btnOut").onclick = async () => {
   stopBeat();
   try { await setDoc(doc(db, "presence", myUid), { lastSeen: serverTimestamp(), online: false }); } catch {}
@@ -931,6 +951,7 @@ async function deleteAccount(){
       }
     }
     // 2) apaga o registro do nick e, por fim, a conta
+    await deleteDoc(doc(db, "profiles", myUid)).catch(() => {});
     await deleteDoc(doc(db, "presence", myUid)).catch(() => {});
     await deleteDoc(doc(db, "users", me));
     await deleteUser(user);

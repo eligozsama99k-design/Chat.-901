@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#050506">
+<title>Painel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#050506;--s1:#0D0E10;--s2:#16181B;--s3:#202327;--line:#1F2226;--ink:#F4F5F6;--muted:#868C95;
+  --accent:#D3D6DB;--accent-ink:#0B0C0E;--danger:#FF6B5E;--ok:#46D08A;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{font-family:"Bricolage Grotesque",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:16px;-webkit-font-smoothing:antialiased}
+.hidden{display:none!important}
+.app{max-width:760px;height:100dvh;margin:0 auto;display:flex;flex-direction:column;border-inline:1px solid var(--line);overflow:hidden}
+.screen{display:flex;flex-direction:column;flex:1;min-height:0}
+.grow{flex:1;min-width:0}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn{height:44px;padding:0 18px;border-radius:14px;background:var(--s2);font-weight:600}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.btn.danger{background:rgba(255,107,94,.16);color:var(--danger)}
+.btn.small{height:36px;padding:0 12px;font-size:14px;border-radius:12px}
+.btn:disabled{opacity:.55}
+input{font:inherit;width:100%;height:52px;padding:0 16px;border-radius:16px;border:1px solid var(--line);background:var(--s1);color:var(--ink)}
+input:focus{border-color:var(--accent);outline:none}
+.err{color:var(--danger);min-height:1.3em;font-size:14px;margin:0}
+.sub{margin:0;color:var(--muted);font-size:13px}
+#login{justify-content:center;padding:28px 22px}
+.card{display:grid;gap:12px}
+.card h1{font-size:34px;margin:0 0 8px;letter-spacing:-.03em}
+.top{display:flex;align-items:center;gap:12px;padding:14px;border-bottom:1px solid var(--line)}
+.top h1{margin:0;font-size:20px;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.icon-btn{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:22px}
+.icon-btn:active{background:var(--s2)}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.tabs button{height:40px;border-radius:12px;color:var(--muted);font-weight:600}
+.tabs button.on{background:var(--s3);color:var(--ink)}
+#view{flex:1;overflow:auto;padding-bottom:30px}
+h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:18px 16px 6px}
+.row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 16px;border-bottom:1px solid var(--line)}
+button.row:active{background:var(--s1)}
+.row .meta{flex:1;min-width:0}
+.row b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row span{display:block;color:var(--muted);font-size:13px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{font-style:normal;font-size:11px;padding:2px 9px;border-radius:99px;background:var(--s3);color:var(--muted)}
+.chip.ok{background:rgba(70,208,138,.15);color:var(--ok)}
+.chip.warn{background:rgba(255,107,94,.15);color:var(--danger)}
+.av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;flex:none;overflow:hidden}
+.av img{width:100%;height:100%;object-fit:cover;display:block}
+.empty{padding:26px 16px;color:var(--muted);font-size:14px;-webkit-user-select:text;user-select:text;overflow-wrap:anywhere}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.note .btn{margin-top:10px}
+.note{margin:12px 16px;padding:12px 14px;border-radius:14px;background:var(--s1);border:1px solid var(--line);color:var(--muted);font-size:13px;line-height:1.45}
+.note a{color:var(--ink)}
+#vMsgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:5px}
+.day{align-self:center;margin:12px 0 6px;font-size:12px;color:var(--muted);background:var(--s1);border:1px solid var(--line);padding:3px 12px;border-radius:99px}
+.m{max-width:82%;padding:8px 12px;border-radius:16px;background:var(--s2);align-self:flex-start;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.38}
+.m.r{align-self:flex-end;background:#2A2D33}
+.m.gone{border:1px dashed #3a3e44}
+.m b{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
+.m img{display:block;width:100%;max-width:300px;border-radius:12px;margin:2px 0 4px;cursor:zoom-in}
+.m small{display:block;font-size:11px;color:var(--muted);margin-top:4px}
+#lightbox{position:fixed;inset:0;background:rgba(0,0,0,.95);display:flex;align-items:center;justify-content:center;z-index:30;cursor:zoom-out}
+#lightbox img{max-width:100%;max-height:100%}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <section id="login" class="screen hidden">
+    <div class="card">
+      <h1>Painel</h1>
+      <input id="nick" placeholder="Usuário do administrador" autocapitalize="none" autocomplete="username" maxlength="20">
+      <input id="pass" type="password" placeholder="Senha" autocomplete="current-password">
+      <button id="btnLogin" class="btn primary">Entrar</button>
+      <p class="err" id="loginErr" role="alert"></p>
+    </div>
+  </section>
+
+  <section id="panel" class="screen hidden">
+    <header class="top">
+      <div class="grow"><h1>Painel</h1><p class="sub" id="summary"></p></div>
+      <button id="btnOut" class="btn small">Sair</button>
+    </header>
+    <nav class="tabs">
+      <button data-tab="online" class="on">Online</button>
+      <button data-tab="users">Contas</button>
+      <button data-tab="chats">Conversas</button>
+    </nav>
+    <div id="view"></div>
+  </section>
+
+  <section id="viewer" class="screen hidden">
+    <header class="top">
+      <button id="btnBack" class="icon-btn" aria-label="Voltar">←</button>
+      <div class="grow"><h1 id="vTitle"></h1><p class="sub" id="vSub"></p></div>
+      <button id="btnWipeChat" class="btn small danger">Apagar</button>
+    </header>
+    <div id="vMsgs"></div>
+  </section>
+
+</div>
+<div id="lightbox" class="hidden" role="dialog" aria-label="Foto ampliada"><img id="lbImg" alt=""></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, collection, doc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, writeBatch, onSnapshot, query, where, orderBy, limit }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyB7aWtqSjSa1XdJ7RMnVfqJKWg4dp9kbZU",
+  authDomain: "mystic-4f213.firebaseapp.com",
+  projectId: "mystic-4f213",
+  appId: "1:720635035480:web:3d52aade95328d221baf2d"
+};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const EMAIL_DOMAIN = "@nick.app";
+const ONLINE_MS = 90000;
+const AUTH_URL = "https://console.firebase.google.com/project/" + firebaseConfig.projectId + "/authentication/users";
+
+/* ---------- utilidades ---------- */
+const okPhoto = p => typeof p === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(p);
+const okMsgImg = p => typeof p === "string" && p.startsWith("data:image/jpeg;base64,");
+const fmtDT = d => d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtDay = d => d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
+function ago(ms){
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return "agora";
+  if (m < 60) return `há ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `há ${h} h`;
+  return `há ${Math.round(h / 24)} dias`;
+}
+function setAvatar(el, name, photo){
+  el.textContent = ""; el.style.background = ""; el.style.color = "";
+  if (okPhoto(photo)){ const im = document.createElement("img"); im.src = photo; im.alt = ""; el.append(im); return; }
+  let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
+  el.textContent = name.charAt(0).toUpperCase();
+  el.style.background = `hsl(${h} 38% 20%)`; el.style.color = `hsl(${h} 85% 78%)`;
+}
+function show(id){ for (const s of ["login", "panel", "viewer"]) $(s).classList.toggle("hidden", s !== id); }
+function openLightbox(src){ $("lbImg").src = src; $("lightbox").classList.remove("hidden"); }
+$("lightbox").onclick = () => { $("lightbox").classList.add("hidden"); $("lbImg").removeAttribute("src"); };
+
+/* ---------- login ---------- */
+async function doLogin(){
+  const nick = $("nick").value.trim().toLowerCase(), pass = $("pass").value;
+  if (!nick || !pass){ $("loginErr").textContent = "Preencha usuário e senha."; return; }
+  $("loginErr").textContent = ""; $("btnLogin").disabled = true;
+  try { await signInWithEmailAndPassword(auth, nick + EMAIL_DOMAIN, pass); }
+  catch (e) {
+    const c = e.code || "";
+    $("loginErr").textContent = (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found"))
+      ? "Usuário ou senha incorretos."
+      : c.includes("too-many-requests") ? "Muitas tentativas. Aguarde um pouco." : "Não foi possível entrar.";
+  } finally { $("btnLogin").disabled = false; }
+}
+$("btnLogin").onclick = doLogin;
+$("pass").addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); });
+$("btnOut").onclick = () => signOut(auth);
+
+/* ---------- dados em tempo real ---------- */
+let users = new Map(), presence = new Map(), profiles = new Map(), banned = new Set(), chats = [], tab = "online", unsubs = [], viewing = null, unsubMsgs = null, denied = false;
+
+function stop(){ unsubs.forEach(f => { try { f(); } catch {} }); unsubs = []; unsubMsgs?.(); unsubMsgs = null; viewing = null; }
+function start(){
+  stop(); denied = false;
+  const bad = err => { if (err.code === "permission-denied"){ denied = true; render(); } };
+  unsubs.push(onSnapshot(collection(db, "users"), snap => {
+    users = new Map(snap.docs.map(d => [d.id, { nick: d.id, ...d.data() }])); render();
+  }, bad));
+  unsubs.push(onSnapshot(collection(db, "profiles"), snap => {
+    profiles = new Map(snap.docs.map(d => [d.id, d.data().photo])); render();
+  }, () => {}));
+  unsubs.push(onSnapshot(collection(db, "presence"), snap => {
+    presence = new Map(snap.docs.map(d => [d.id, d.data()])); render();
+  }, bad));
+  unsubs.push(onSnapshot(collection(db, "banned"), snap => {
+    banned = new Set(snap.docs.map(d => d.id)); render();
+  }, () => {}));
+  unsubs.push(onSnapshot(collection(db, "chats"), snap => {
+    chats = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
+    render();
+  }, bad));
+  const t = setInterval(render, 15000); unsubs.push(() => clearInterval(t));
+}
+onAuthStateChanged(auth, user => {
+  if (!user){ stop(); show("login"); return; }
+  show("panel"); start(); render();
+});
+
+const isOn = (p, now) => !!p.online && !!p.lastSeen?.toMillis && now - p.lastSeen.toMillis() < ONLINE_MS;
+const photoOf = (uid, u) => profiles.get(uid) || u?.photo || null;
+const byUid = () => { const m = new Map(); users.forEach(u => m.set(u.uid, u)); return m; };
+
+/* ---------- desenho das listas ---------- */
+function mkRow({ name, photo, title, sub, chips = [], onClick, actions = [] }){
+  const r = document.createElement(onClick ? "button" : "div"); r.className = "row";
+  const av = document.createElement("div"); av.className = "av"; setAvatar(av, name, photo);
+  const meta = document.createElement("div"); meta.className = "meta";
+  const t = document.createElement("b"); t.textContent = title;
+  const s = document.createElement("span"); s.textContent = sub || "";
+  meta.append(t, s);
+  if (chips.length){
+    const cw = document.createElement("div"); cw.className = "chips";
+    chips.forEach(([txt, cls]) => { const c = document.createElement("i"); c.className = "chip " + (cls || ""); c.textContent = txt; cw.append(c); });
+    meta.append(cw);
+  }
+  if (actions.length){
+    const aw = document.createElement("div"); aw.className = "acts";
+    actions.forEach(([label, fn, cls]) => {
+      const b = document.createElement("button"); b.className = "btn small " + (cls || ""); b.textContent = label;
+      b.onclick = e => { e.stopPropagation(); fn(); }; aw.append(b);
+    });
+    meta.append(aw);
+  }
+  r.append(av, meta);
+  if (onClick) r.onclick = onClick;
+  return r;
+}
+const heading = (box, txt) => { const h = document.createElement("h2"); h.textContent = txt; box.append(h); };
+const emptyMsg = (box, txt) => { const d = document.createElement("div"); d.className = "empty"; d.textContent = txt; box.append(d); };
+
+function statusChips(p, now){
+  if (!p) return [["nunca entrou", ""]];
+  const ls = p.lastSeen?.toMillis?.();
+  if (isOn(p, now)) return [["online", "ok"]];
+  return [[ls ? "visto " + ago(ls) : "sem registro", ""]];
+}
+const accountActions = (uid, nick) => [
+  banned.has(uid) ? ["Desbloquear", () => setBan(uid, nick, false), ""] : ["Bloquear", () => setBan(uid, nick, true), "danger"],
+  ["Apagar dados", () => wipeAccount(uid, nick), "danger"]
+];
+function userRow(uid, map, now){
+  const u = map.get(uid), p = presence.get(uid);
+  const chips = statusChips(p, now);
+  if (!u) chips.push(["sem registro de conta", "warn"]);
+  if (banned.has(uid)) chips.push(["bloqueada", "warn"]);
+  return mkRow({
+    name: u?.nick || "?", photo: photoOf(uid, u), title: u?.nick || "conta desconhecida",
+    sub: "UID " + uid.slice(0, 10) + "…", chips,
+    actions: accountActions(uid, u?.nick)
+  });
+}
+
+function renderOnline(box, map, now){
+  const on = [], recent = [];
+  presence.forEach((p, uid) => (isOn(p, now) ? on : recent).push(uid));
+  heading(box, `Online agora (${on.length})`);
+  if (!on.length) emptyMsg(box, "Ninguém online no momento.");
+  on.forEach(uid => box.append(userRow(uid, map, now)));
+  const week = now - 7 * 86400000;
+  const rec = recent.filter(uid => (presence.get(uid).lastSeen?.toMillis?.() || 0) > week)
+    .sort((a, b) => presence.get(b).lastSeen.toMillis() - presence.get(a).lastSeen.toMillis());
+  heading(box, "Vistos nos últimos 7 dias");
+  if (!rec.length) emptyMsg(box, "Nenhum acesso recente.");
+  rec.forEach(uid => box.append(userRow(uid, map, now)));
+}
+function renderUsers(box, map, now){
+  const note = document.createElement("div"); note.className = "note";
+  note.append("Bloquear impede a conta de usar o app (ela é deslogada na hora). Apagar dados remove registro, conversas e mensagens, mas não o login: para remover o login de vez, abra ");
+  const a = document.createElement("a"); a.href = AUTH_URL; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Authentication → Usuários";
+  note.append(a, " no Firebase e exclua a conta lá. A coluna \"Último login\" ajuda a achar acessos estranhos.");
+  const legacy = [...users.values()].filter(u => u.photo);
+  if (legacy.length){
+    note.append(document.createElement("br"), `${legacy.length} conta(s) ainda guardam a foto no registro público do nick (visível para quem souber o nick).`);
+    const mb = document.createElement("button"); mb.className = "btn small primary"; mb.textContent = "Migrar fotos antigas";
+    mb.onclick = migratePhotos; note.append(document.createElement("br"), mb);
+  }
+  box.append(note);
+  const list = [...users.values()].sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+  heading(box, `Contas criadas (${list.length})`);
+  if (!list.length) emptyMsg(box, "Nenhuma conta.");
+  list.forEach(u => {
+    const created = u.createdAt?.toDate?.();
+    const chips = statusChips(presence.get(u.uid), now);
+    if (created && now - created.getTime() < 7 * 86400000) chips.push(["nova", "warn"]);
+    if (banned.has(u.uid)) chips.push(["bloqueada", "warn"]);
+    box.append(mkRow({
+      name: u.nick, photo: photoOf(u.uid, u), title: u.nick,
+      sub: (created ? "criada em " + fmtDay(created) : "criada em data desconhecida") + " · UID " + u.uid.slice(0, 8) + "…",
+      chips, actions: accountActions(u.uid, u.nick)
+    }));
+  });
+}
+const nickOf = (map, c, uid) => map.get(uid)?.nick || c.names?.[uid] || "?" + uid.slice(0, 6);
+const chatTitle = (map, c) => (c.members || []).map(uid => nickOf(map, c, uid)).join(" ↔ ");
+function renderChats(box, map){
+  heading(box, `Conversas (${chats.length})`);
+  if (!chats.length) emptyMsg(box, "Nenhuma conversa.");
+  chats.forEach(c => {
+    const up = c.updatedAt?.toDate?.();
+    const chips = [];
+    if (c.deletedAt) chips.push(["apagada para todos", "warn"]);
+    const first = (c.members || [])[0];
+    box.append(mkRow({
+      name: nickOf(map, c, first), photo: photoOf(first, map.get(first)),
+      title: chatTitle(map, c),
+      sub: (c.lastText || "—") + (up ? " · " + fmtDT(up) : ""), chips,
+      onClick: () => openViewer(c)
+    }));
+  });
+}
+function render(){
+  if ($("panel").classList.contains("hidden")) return;
+  const now = Date.now(), map = byUid(), box = $("view");
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  box.textContent = "";
+  if (denied){
+    $("summary").textContent = "sem permissão";
+    emptyMsg(box, "Esta conta não é de administrador. Nas regras do Firestore, troque COLE_UID_ADMIN por este UID e publique: " + (auth.currentUser?.uid || "?"));
+    return;
+  }
+  let online = 0; presence.forEach(p => { if (isOn(p, now)) online++; });
+  $("summary").textContent = `${online} online · ${users.size} contas · ${chats.length} conversas` + (banned.size ? ` · ${banned.size} bloqueadas` : "");
+  if (tab === "online") renderOnline(box, map, now);
+  else if (tab === "users") renderUsers(box, map, now);
+  else renderChats(box, map);
+}
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+
+/* ---------- ver uma conversa ---------- */
+function openViewer(c){
+  viewing = c;
+  const map = byUid();
+  $("vTitle").textContent = chatTitle(map, c);
+  $("vSub").textContent = "somente leitura (nada é marcado como lido)";
+  $("vMsgs").textContent = "";
+  show("viewer");
+  const q = query(collection(db, "chats", c.id, "messages"), orderBy("createdAt", "desc"), limit(150));
+  unsubMsgs = onSnapshot(q, snap => renderViewer(c, snap.docs.slice().reverse()), () => {});
+}
+function closeViewer(){ unsubMsgs?.(); unsubMsgs = null; viewing = null; show("panel"); render(); }
+function renderViewer(c, docs){
+  const box = $("vMsgs"), map = byUid();
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 200 || !box.childElementCount;
+  box.textContent = "";
+  if (!docs.length){ emptyMsg(box, "Sem mensagens."); return; }
+  let lastDay = "";
+  docs.forEach(d => {
+    const m = d.data(), when = m.createdAt?.toDate?.() ?? new Date();
+    const day = fmtDay(when);
+    if (day !== lastDay){ const s = document.createElement("div"); s.className = "day"; s.textContent = day; box.append(s); lastDay = day; }
+    const el = document.createElement("div");
+    el.className = "m" + (m.uid === (c.members || [])[0] ? "" : " r") + (m.expireAt ? " gone" : "");
+    const who = document.createElement("b"); who.textContent = map.get(m.uid)?.nick || m.from || "?"; el.append(who);
+    if (okMsgImg(m.img)){
+      const im = document.createElement("img"); im.src = m.img; im.alt = "Foto enviada"; im.loading = "lazy";
+      im.onclick = () => openLightbox(m.img); el.append(im);
+    }
+    if (m.text){ const t = document.createElement("div"); t.textContent = m.text; el.append(t); }
+    const sm = document.createElement("small");
+    sm.textContent = fmtDT(when) + (m.expireAt ? " · apagada, some em " + fmtDT(m.expireAt.toDate()) : "");
+    el.append(sm); box.append(el);
+  });
+  if (near) box.scrollTop = box.scrollHeight;
+}
+$("btnBack").onclick = closeViewer;
+$("btnWipeChat").onclick = async () => {
+  if (!viewing || !confirm("Apagar esta conversa e todas as mensagens? Não dá para desfazer.")) return;
+  const id = viewing.id;
+  try { await wipeChat(id); closeViewer(); }
+  catch { alert("Não foi possível apagar a conversa."); }
+};
+
+/* ---------- bloquear e migrar fotos ---------- */
+async function setBan(uid, nick, on){
+  if (uid === auth.currentUser?.uid){ alert("Você não pode bloquear a própria conta."); return; }
+  const label = nick ? `"${nick}"` : "esta conta";
+  if (!confirm(on ? `Bloquear ${label}? Ela será deslogada e não poderá mais usar o app.` : `Desbloquear ${label}?`)) return;
+  try {
+    if (on) await setDoc(doc(db, "banned", uid), { uid, nick: nick || "", at: serverTimestamp() });
+    else await deleteDoc(doc(db, "banned", uid));
+  } catch { alert("Não foi possível alterar o bloqueio."); }
+}
+async function migratePhotos(){
+  const list = [...users.values()].filter(u => u.photo);
+  if (!list.length || !confirm(`Mover a foto de ${list.length} conta(s) para o perfil privado?`)) return;
+  let ok = 0;
+  for (const u of list){
+    try {
+      if (!profiles.get(u.uid)) await setDoc(doc(db, "profiles", u.uid), { photo: u.photo });   // não sobrescreve foto mais nova
+      await updateDoc(doc(db, "users", u.nick), { photo: deleteField() });
+      ok++;
+    } catch {}
+  }
+  alert(`${ok} de ${list.length} migradas.`);
+}
+
+/* ---------- apagar dados ---------- */
+async function wipeChat(id){
+  const ms = await getDocs(collection(db, "chats", id, "messages"));
+  for (let i = 0; i < ms.docs.length; i += 400){
+    const b = writeBatch(db);
+    ms.docs.slice(i, i + 400).forEach(d => b.delete(d.ref));
+    await b.commit();
+  }
+  await deleteDoc(doc(db, "chats", id));
+}
+async function wipeAccount(uid, nick){
+  const label = nick ? `"${nick}"` : "esta conta desconhecida";
+  if (!confirm(`Apagar os dados de ${label}? Isso remove o registro, as conversas e as mensagens dela. Não dá para desfazer.`)) return;
+  try {
+    const cs = await getDocs(query(collection(db, "chats"), where("members", "array-contains", uid)));
+    for (const c of cs.docs) await wipeChat(c.id);
+    await deleteDoc(doc(db, "profiles", uid)).catch(() => {});
+    await deleteDoc(doc(db, "presence", uid)).catch(() => {});
+    if (nick) await deleteDoc(doc(db, "users", nick));
+    alert("Dados apagados. Para remover o login, exclua a conta em Authentication → Usuários no Firebase.");
+  } catch { alert("Não foi possível apagar tudo. Tente novamente."); }
+}
+
+/* ---------- botão voltar do celular ---------- */
+history.replaceState({ base: 1 }, "");
+history.pushState({ app: 1 }, "");
+window.addEventListener("popstate", () => {
+  if (!$("lightbox").classList.contains("hidden")) $("lightbox").click();
+  else if (!$("viewer").classList.contains("hidden")) closeViewer();
+  else { history.back(); return; }
+  history.pushState({ app: 1 }, "");
+});
+</script>
+</body>
+</html>
