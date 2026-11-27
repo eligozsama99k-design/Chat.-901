@@ -66,6 +66,21 @@ input:focus{border-color:var(--accent);background:var(--s2);outline:none}
 .field input{padding-right:84px}
 .field .link{position:absolute;right:6px;top:6px;height:40px;padding:0 12px;border-radius:12px}
 
+/* motivo do pedido de conta + tela de espera */
+.reason{display:grid;gap:8px}
+.reason label{font-size:14px;color:var(--ink);font-weight:600}
+.ghostwrap{position:relative}
+textarea{font:inherit;width:100%;min-height:116px;max-height:240px;resize:vertical;padding:14px 16px;border-radius:16px;
+  border:1px solid var(--line);background:var(--s1);color:var(--ink);line-height:1.4;transition:border-color .15s,background .15s}
+textarea:focus{border-color:var(--accent);background:var(--s2);outline:none}
+.ghost{position:absolute;left:17px;right:17px;top:15px;color:#7a1c2e;opacity:.55;filter:blur(.6px);line-height:1.4;
+  pointer-events:none;transition:opacity .15s}
+.ghost.hide{opacity:0}
+.reqnote{margin:-4px 0 0;font-size:12.5px;color:var(--muted);text-align:center}
+#wait{justify-content:center;padding:28px 22px}
+.wait-msg{color:var(--muted);line-height:1.5;margin:0 0 6px}
+.wait-nick{color:var(--ink);font-weight:600;margin:0}
+
 /* topo */
 .top{display:flex;align-items:center;gap:12px;padding:14px 14px 12px;border-bottom:1px solid var(--line)}
 .top h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -175,8 +190,26 @@ button.av{cursor:pointer;padding:0}
         <input id="pass" type="password" placeholder="Senha" autocomplete="current-password">
         <button id="btnEye" type="button" class="link">Mostrar</button>
       </div>
+      <div id="reasonBox" class="reason hidden">
+        <div class="ghostwrap">
+          <textarea id="reason" maxlength="500" rows="4" aria-label="Por que você está aqui?"></textarea>
+          <span id="reasonGhost" class="ghost" aria-hidden="true">Por que você está aqui?</span>
+        </div>
+      </div>
       <button id="btnAuth" class="btn primary wide" type="button">Entrar</button>
+      <p id="reqNote" class="reqnote hidden">Campo obrigatório</p>
       <p class="err" id="loginErr" role="alert"></p>
+    </div>
+  </section>
+
+  <!-- AGUARDANDO APROVAÇÃO -->
+  <section id="wait" class="screen hidden">
+    <div class="login-card">
+      <div class="mark"><i></i></div>
+      <h1 id="waitTitle">Verificando…</h1>
+      <p id="waitNick" class="wait-nick"></p>
+      <p id="waitMsg" class="wait-msg"></p>
+      <button id="btnWaitOut" class="btn wide" type="button">Sair</button>
     </div>
   </section>
 
@@ -306,11 +339,12 @@ const ONLINE_MS = 90000, BEAT_MS = 40000, TYPING_MS = 6000;
 const RETENTION_DAYS = 14;   // dias que uma conversa apagada "para todos" fica guardada antes de sumir de vez
 
 let me = null, myUid = null, unsubList = null, unsubMsgs = null, unsubBan = null, currentChat = null, firstRender = true;
+let unsubGate = null, enteredUid = null, signupReason = "", pendingEnsured = null;   // aprovação de contas
 let myPhoto = null, roomPhoto = null;
 const photoCache = new Map();   // uid -> foto
 
 /* ---------- utilidades de interface ---------- */
-function show(view){ for (const id of ["login","home","room"]) $(id).classList.toggle("hidden", id !== view); }
+function show(view){ for (const id of ["login","wait","home","room"]) $(id).classList.toggle("hidden", id !== view); }
 function openSheet(id, focusId){ $(id).classList.remove("hidden"); if (focusId) setTimeout(() => $(focusId).focus(), 60); }
 function closeSheets(){ document.querySelectorAll(".sheet-wrap").forEach(s => s.classList.add("hidden")); }
 document.querySelectorAll(".sheet-wrap").forEach(w => w.addEventListener("click", e => { if (e.target === w) closeSheets(); }));
@@ -351,8 +385,10 @@ function setMode(m){
   mode = m;
   $("tabIn").classList.toggle("on", m === "in");
   $("tabUp").classList.toggle("on", m === "up");
-  $("btnAuth").textContent = m === "in" ? "Entrar" : "Criar conta";
+  $("btnAuth").textContent = m === "in" ? "Entrar" : "Enviar pedido";
+  $("reqNote").classList.toggle("hidden", m !== "up");
   $("pass").autocomplete = m === "in" ? "current-password" : "new-password";
+  $("reasonBox").classList.toggle("hidden", m !== "up");
   $("loginErr").textContent = "";
 }
 $("tabIn").onclick = () => setMode("in");
@@ -377,8 +413,10 @@ function readLogin(){
   const nick = cleanNick($("nick").value), pass = $("pass").value;
   if (!NICK_RE.test(nick)) { $("loginErr").textContent = "Nick: 3 a 20 letras minúsculas, números ou _."; return null; }
   if (pass.length < 6) { $("loginErr").textContent = "A senha precisa de pelo menos 6 caracteres."; return null; }
+  const reason = $("reason").value.trim();
+  if (mode === "up" && reason.length < 5) { $("loginErr").textContent = "Conte em poucas palavras por que você quer uma conta."; return null; }
   $("loginErr").textContent = "";
-  return { nick, pass };
+  return { nick, pass, reason };
 }
 async function doAuth(){
   const d = readLogin(); if (!d) return;
@@ -387,24 +425,58 @@ async function doAuth(){
     if (mode === "in") {
       await signInWithEmailAndPassword(auth, d.nick + EMAIL_DOMAIN, d.pass);
     } else {
-      const cred = await createUserWithEmailAndPassword(auth, d.nick + EMAIL_DOMAIN, d.pass);
-      await setDoc(doc(db, "users", d.nick), { uid: cred.user.uid, createdAt: serverTimestamp() });
+      // o pedido (com o motivo) é gravado assim que o login é criado; a conta só entra no app depois de aprovada
+      signupReason = d.reason;
+      await createUserWithEmailAndPassword(auth, d.nick + EMAIL_DOMAIN, d.pass);
     }
-  } catch (e) { $("loginErr").textContent = authError(e); }
+  } catch (e) { signupReason = ""; $("loginErr").textContent = authError(e); }
   finally { btn.disabled = false; }
 }
 $("btnAuth").onclick = doAuth;
+{ // texto "fantasma" desfocado no campo do motivo: some quando a pessoa começa a escrever
+  const r = $("reason"), g = $("reasonGhost");
+  const sync = () => g.classList.toggle("hide", r.value.length > 0);
+  r.addEventListener("input", sync); sync();
+}
+$("btnWaitOut").onclick = () => signOut(auth);
 $("pass").addEventListener("keydown", e => { if (e.key === "Enter") doAuth(); });
 
-function kickBanned(){ $("loginErr").textContent = "Esta conta foi bloqueada."; signOut(auth); }
+function kickBanned(d){ $("loginErr").textContent = d && d.rejected ? "Seu pedido de conta foi recusado." : "Esta conta foi bloqueada."; signOut(auth); }
 onAuthStateChanged(auth, user => {
-  unsubList?.(); unsubMsgs?.(); unsubBan?.(); unsubBan = null; currentChat = null; closeSheets();
+  unsubList?.(); unsubMsgs?.(); unsubBan?.(); unsubBan = null; unsubGate?.(); unsubGate = null; enteredUid = null; currentChat = null; closeSheets();
   $("pass").value = "";
   photoCache.clear(); myPhoto = null;
   if (!user) { stopBeat(); me = null; myUid = null; show("login"); return; }
   me = user.email.split("@")[0]; myUid = user.uid;
-  // se o admin bloquear esta conta (agora ou antes), sai na hora
-  unsubBan = onSnapshot(doc(db, "banned", user.uid), s => { if (s.exists()) kickBanned(); }, () => {});
+  // se o admin bloquear (ou recusar) esta conta, sai na hora
+  unsubBan = onSnapshot(doc(db, "banned", user.uid), s => { if (s.exists()) kickBanned(s.data()); }, () => {});
+  // só entra no app quem foi aprovado; contas novas esperam nesta tela
+  $("waitTitle").textContent = "Verificando…"; $("waitMsg").textContent = ""; $("waitNick").textContent = "@" + me;
+  show("wait");
+  unsubGate = onSnapshot(doc(db, "approved", user.uid), s => {
+    if (myUid !== user.uid) return;
+    if (s.exists()){
+      if (enteredUid !== user.uid){ enteredUid = user.uid; enterApp(user); }
+    } else if (!s.metadata.fromCache){
+      if (enteredUid === user.uid){ $("loginErr").textContent = "O acesso desta conta foi removido."; signOut(auth); return; }
+      $("waitTitle").textContent = "Pedido enviado";
+      $("waitMsg").textContent = "Sua conta está em análise. A aprovação pode levar até 24 horas. Esta tela libera sozinha quando for aprovada.";
+      ensurePending(user);
+    }
+  }, () => {});
+});
+
+async function ensurePending(user){
+  if (pendingEnsured === user.uid) return;
+  pendingEnsured = user.uid;
+  try {
+    const ref = doc(db, "pending", user.uid);
+    if (!(await getDoc(ref)).exists())
+      await setDoc(ref, { nick: user.email.split("@")[0], reason: signupReason || "(não informado)", createdAt: serverTimestamp() });
+  } catch { pendingEnsured = null; }
+}
+
+function enterApp(user){
   $("whoami").textContent = "@" + me;
   $("menuTitle").textContent = "@" + me;
   setAvatar($("meAv"), me);
@@ -447,7 +519,7 @@ onAuthStateChanged(auth, user => {
     const p = document.createElement("div"); p.className = "empty"; p.textContent = "Esta conta não tem acesso.";
     box.append(p);
   });
-});
+}
 
 /* ---------- lista de conversas ---------- */
 function renderList(items){

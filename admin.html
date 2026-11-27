@@ -37,7 +37,7 @@ input:focus{border-color:var(--accent);outline:none}
 .top h1{margin:0;font-size:20px;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .icon-btn{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:22px}
 .icon-btn:active{background:var(--s2)}
-.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:10px 12px;border-bottom:1px solid var(--line)}
 .tabs button{height:40px;border-radius:12px;color:var(--muted);font-weight:600}
 .tabs button.on{background:var(--s3);color:var(--ink)}
 #view{flex:1;overflow:auto;padding-bottom:30px}
@@ -58,6 +58,7 @@ button.row:active{background:var(--s1)}
 .note .btn{margin-top:10px}
 .note{margin:12px 16px;padding:12px 14px;border-radius:14px;background:var(--s1);border:1px solid var(--line);color:var(--muted);font-size:13px;line-height:1.45}
 .note a{color:var(--ink)}
+.reason-text{margin-top:8px;padding:10px 12px;border-radius:12px;background:var(--s2);color:var(--ink);font-size:14px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
 #vMsgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:5px}
 .day{align-self:center;margin:12px 0 6px;font-size:12px;color:var(--muted);background:var(--s1);border:1px solid var(--line);padding:3px 12px;border-radius:99px}
 .m{max-width:82%;padding:8px 12px;border-radius:16px;background:var(--s2);align-self:flex-start;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.38}
@@ -90,6 +91,7 @@ button.row:active{background:var(--s1)}
     </header>
     <nav class="tabs">
       <button data-tab="online" class="on">Online</button>
+      <button data-tab="pending">Pedidos</button>
       <button data-tab="users">Contas</button>
       <button data-tab="chats">Conversas</button>
     </nav>
@@ -171,7 +173,7 @@ $("pass").addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); }
 $("btnOut").onclick = () => signOut(auth);
 
 /* ---------- dados em tempo real ---------- */
-let users = new Map(), presence = new Map(), profiles = new Map(), banned = new Set(), chats = [], tab = "online", unsubs = [], viewing = null, unsubMsgs = null, denied = false;
+let users = new Map(), presence = new Map(), profiles = new Map(), banned = new Set(), pending = new Map(), approved = new Set(), chats = [], tab = "online", unsubs = [], viewing = null, unsubMsgs = null, denied = false;
 
 function stop(){ unsubs.forEach(f => { try { f(); } catch {} }); unsubs = []; unsubMsgs?.(); unsubMsgs = null; viewing = null; }
 function start(){
@@ -187,7 +189,13 @@ function start(){
     presence = new Map(snap.docs.map(d => [d.id, d.data()])); render();
   }, bad));
   unsubs.push(onSnapshot(collection(db, "banned"), snap => {
-    banned = new Set(snap.docs.map(d => d.id)); render();
+    banned = new Set(snap.docs.filter(d => !d.data().rejected).map(d => d.id)); render();   // pedidos recusados não contam como "bloqueadas"
+  }, () => {}));
+  unsubs.push(onSnapshot(collection(db, "pending"), snap => {
+    pending = new Map(snap.docs.map(d => [d.id, { uid: d.id, ...d.data() }])); render();
+  }, () => {}));
+  unsubs.push(onSnapshot(collection(db, "approved"), snap => {
+    approved = new Set(snap.docs.map(d => d.id)); render();
   }, () => {}));
   unsubs.push(onSnapshot(collection(db, "chats"), snap => {
     chats = snap.docs.map(d => ({ id: d.id, ...d.data() }))
@@ -313,6 +321,60 @@ function renderChats(box, map){
     }));
   });
 }
+/* ---------- pedidos de conta ---------- */
+function renderPending(box, now){
+  // contas que já existiam antes do sistema de aprovação (e a do próprio admin): aprovar uma única vez
+  const cu = auth.currentUser;
+  const old = new Map([...users.values()].filter(u => !approved.has(u.uid) && !pending.has(u.uid)).map(u => [u.uid, u.nick]));
+  if (cu && !approved.has(cu.uid) && !pending.has(cu.uid)) old.set(cu.uid, (cu.email || "").split("@")[0]);
+  if (old.size){
+    const note = document.createElement("div"); note.className = "note";
+    note.append(`${old.size} conta(s) ainda sem aprovação: ${[...old.values()].join(", ")}. Se já eram suas ou de pessoas que você conhece, aprove uma única vez para continuarem entrando.`);
+    const b = document.createElement("button"); b.className = "btn small primary"; b.textContent = "Aprovar contas atuais";
+    b.onclick = () => approveMany(old); note.append(document.createElement("br"), b); box.append(note);
+  }
+  const list = [...pending.values()].sort((a, b) => (a.createdAt?.toMillis?.() || 0) - (b.createdAt?.toMillis?.() || 0));
+  heading(box, `Pedidos de conta (${list.length})`);
+  if (!list.length) emptyMsg(box, "Nenhum pedido aguardando.");
+  list.forEach(p => {
+    const t = p.createdAt?.toMillis?.();
+    const chips = [[t ? "pedido " + ago(t) : "pedido recente", ""]];
+    if (t && now - t > 86400000) chips.push(["passou de 24h", "warn"]);
+    const row = mkRow({
+      name: p.nick, photo: null, title: p.nick, sub: t ? "pediu em " + fmtDT(new Date(t)) : "", chips,
+      actions: [["Aprovar", () => approve(p), "primary"], ["Recusar", () => rejectReq(p), "danger"]]
+    });
+    const rt = document.createElement("div"); rt.className = "reason-text"; rt.textContent = p.reason || "(sem motivo)";
+    row.querySelector(".chips").after(rt);
+    box.append(row);
+  });
+}
+async function approve(p){
+  try {
+    const b = writeBatch(db);
+    b.set(doc(db, "approved", p.uid), { uid: p.uid, nick: p.nick || "", at: serverTimestamp() });
+    b.delete(doc(db, "pending", p.uid));
+    await b.commit();
+  } catch { alert("Não foi possível aprovar. Tente novamente."); }
+}
+async function rejectReq(p){
+  if (!confirm(`Recusar o pedido de "${p.nick}"? A conta fica bloqueada (o nick só libera se você excluir o login em Authentication).`)) return;
+  try {
+    const b = writeBatch(db);
+    b.set(doc(db, "banned", p.uid), { uid: p.uid, nick: p.nick || "", rejected: true, at: serverTimestamp() });
+    b.delete(doc(db, "pending", p.uid));
+    await b.commit();
+  } catch { alert("Não foi possível recusar. Tente novamente."); }
+}
+async function approveMany(map){
+  if (!confirm(`Aprovar ${map.size} conta(s) atual(is)?`)) return;
+  try {
+    const b = writeBatch(db);
+    map.forEach((nick, uid) => b.set(doc(db, "approved", uid), { uid, nick: nick || "", at: serverTimestamp() }));
+    await b.commit();
+  } catch { alert("Não foi possível aprovar. Confira se as regras novas foram publicadas."); }
+}
+
 function render(){
   if ($("panel").classList.contains("hidden")) return;
   const now = Date.now(), map = byUid(), box = $("view");
@@ -323,9 +385,12 @@ function render(){
     emptyMsg(box, "Esta conta não é de administrador. Nas regras do Firestore, troque COLE_UID_ADMIN por este UID e publique: " + (auth.currentUser?.uid || "?"));
     return;
   }
+  const pt = document.querySelector('.tabs button[data-tab="pending"]');
+  pt.textContent = pending.size ? `Pedidos (${pending.size})` : "Pedidos";
   let online = 0; presence.forEach(p => { if (isOn(p, now)) online++; });
-  $("summary").textContent = `${online} online · ${users.size} contas · ${chats.length} conversas` + (banned.size ? ` · ${banned.size} bloqueadas` : "");
+  $("summary").textContent = `${online} online · ${users.size} contas · ${chats.length} conversas` + (banned.size ? ` · ${banned.size} bloqueadas` : "") + (pending.size ? ` · ${pending.size} pedido(s)` : "");
   if (tab === "online") renderOnline(box, map, now);
+  else if (tab === "pending") renderPending(box, now);
   else if (tab === "users") renderUsers(box, map, now);
   else renderChats(box, map);
 }
@@ -417,6 +482,8 @@ async function wipeAccount(uid, nick){
     for (const c of cs.docs) await wipeChat(c.id);
     await deleteDoc(doc(db, "profiles", uid)).catch(() => {});
     await deleteDoc(doc(db, "presence", uid)).catch(() => {});
+    await deleteDoc(doc(db, "approved", uid)).catch(() => {});
+    await deleteDoc(doc(db, "pending", uid)).catch(() => {});
     if (nick) await deleteDoc(doc(db, "users", nick));
     alert("Dados apagados. Para remover o login, exclua a conta em Authentication → Usuários no Firebase.");
   } catch { alert("Não foi possível apagar tudo. Tente novamente."); }
