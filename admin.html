@@ -37,8 +37,9 @@ input:focus{border-color:var(--accent);outline:none}
 .top h1{margin:0;font-size:20px;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .icon-btn{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:22px}
 .icon-btn:active{background:var(--s2)}
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:10px 12px;border-bottom:1px solid var(--line)}
-.tabs button{height:40px;border-radius:12px;color:var(--muted);font-weight:600}
+.tabs{display:flex;gap:4px;padding:10px 12px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:1 0 auto;height:40px;padding:0 14px;border-radius:12px;color:var(--muted);font-weight:600;font-size:15px;white-space:nowrap}
 .tabs button.on{background:var(--s3);color:var(--ink)}
 #view{flex:1;overflow:auto;padding-bottom:30px}
 h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:18px 16px 6px}
@@ -67,6 +68,13 @@ button.row:active{background:var(--s1)}
 .m b{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
 .m img{display:block;width:100%;max-width:300px;border-radius:12px;margin:2px 0 4px;cursor:zoom-in}
 .m small{display:block;font-size:11px;color:var(--muted);margin-top:4px}
+#gBody{flex:1;overflow:auto;padding-bottom:30px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:3px}
+.thumb{position:relative;aspect-ratio:1;overflow:hidden;background:var(--s1);border-radius:6px;display:block;width:100%}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb span{position:absolute;left:0;right:0;bottom:0;padding:14px 6px 4px;font-size:10.5px;line-height:1.25;text-align:left;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.78));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thumb.gone{outline:1px dashed #6a6f77;outline-offset:-2px}
+.more{display:flex;justify-content:center;padding:16px}
 #lightbox{position:fixed;inset:0;background:rgba(0,0,0,.95);display:flex;align-items:center;justify-content:center;z-index:30;cursor:zoom-out}
 #lightbox img{max-width:100%;max-height:100%}
 </style>
@@ -94,6 +102,7 @@ button.row:active{background:var(--s1)}
       <button data-tab="pending">Pedidos</button>
       <button data-tab="users">Contas</button>
       <button data-tab="chats">Conversas</button>
+      <button data-tab="images">Imagens</button>
     </nav>
     <div id="view"></div>
   </section>
@@ -102,9 +111,21 @@ button.row:active{background:var(--s1)}
     <header class="top">
       <button id="btnBack" class="icon-btn" aria-label="Voltar">←</button>
       <div class="grow"><h1 id="vTitle"></h1><p class="sub" id="vSub"></p></div>
+      <button id="btnPhotos" class="btn small">Fotos</button>
       <button id="btnWipeChat" class="btn small danger">Apagar</button>
     </header>
     <div id="vMsgs"></div>
+  </section>
+
+  <section id="gallery" class="screen hidden">
+    <header class="top">
+      <button id="gBack" class="icon-btn" aria-label="Voltar">←</button>
+      <div class="grow"><h1 id="gTitle"></h1><p class="sub" id="gSub"></p></div>
+    </header>
+    <div id="gBody">
+      <div id="gGrid" class="grid"></div>
+      <div class="more"><button id="gMore" class="btn hidden">Carregar mais antigas</button></div>
+    </div>
   </section>
 
 </div>
@@ -114,7 +135,7 @@ button.row:active{background:var(--s1)}
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, doc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, writeBatch, onSnapshot, query, where, orderBy, limit }
+import { getFirestore, collection, doc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, writeBatch, onSnapshot, query, where, orderBy, limit, startAfter }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -151,7 +172,7 @@ function setAvatar(el, name, photo){
   el.textContent = name.charAt(0).toUpperCase();
   el.style.background = `hsl(${h} 38% 20%)`; el.style.color = `hsl(${h} 85% 78%)`;
 }
-function show(id){ for (const s of ["login", "panel", "viewer"]) $(s).classList.toggle("hidden", s !== id); }
+function show(id){ for (const s of ["login", "panel", "viewer", "gallery"]) $(s).classList.toggle("hidden", s !== id); }
 function openLightbox(src){ $("lbImg").src = src; $("lightbox").classList.remove("hidden"); }
 $("lightbox").onclick = () => { $("lightbox").classList.add("hidden"); $("lbImg").removeAttribute("src"); };
 
@@ -173,9 +194,9 @@ $("pass").addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); }
 $("btnOut").onclick = () => signOut(auth);
 
 /* ---------- dados em tempo real ---------- */
-let users = new Map(), presence = new Map(), profiles = new Map(), banned = new Set(), pending = new Map(), approved = new Set(), chats = [], tab = "online", unsubs = [], viewing = null, unsubMsgs = null, denied = false;
+let users = new Map(), presence = new Map(), profiles = new Map(), banned = new Set(), pending = new Map(), approved = new Set(), chats = [], tab = "online", unsubs = [], viewing = null, unsubMsgs = null, denied = false, gal = null, galFrom = "panel";
 
-function stop(){ unsubs.forEach(f => { try { f(); } catch {} }); unsubs = []; unsubMsgs?.(); unsubMsgs = null; viewing = null; }
+function stop(){ unsubs.forEach(f => { try { f(); } catch {} }); unsubs = []; unsubMsgs?.(); unsubMsgs = null; viewing = null; gal = null; }
 function start(){
   stop(); denied = false;
   const bad = err => { if (err.code === "permission-denied"){ denied = true; render(); } };
@@ -321,6 +342,23 @@ function renderChats(box, map){
     }));
   });
 }
+function renderImageChats(box, map){
+  const note = document.createElement("div"); note.className = "note";
+  note.textContent = "Escolha uma conversa para ver todas as fotos enviadas nela (inclusive as de mensagens antigas e as apagadas que ainda não expiraram).";
+  box.append(note);
+  heading(box, `Conversas (${chats.length})`);
+  if (!chats.length) emptyMsg(box, "Nenhuma conversa.");
+  chats.forEach(c => {
+    const up = c.updatedAt?.toDate?.();
+    const first = (c.members || [])[0];
+    box.append(mkRow({
+      name: nickOf(map, c, first), photo: photoOf(first, map.get(first)),
+      title: chatTitle(map, c),
+      sub: up ? "última atividade " + fmtDT(up) : "—",
+      onClick: () => openGallery(c, "panel")
+    }));
+  });
+}
 /* ---------- pedidos de conta ---------- */
 function renderPending(box, now){
   // contas que já existiam antes do sistema de aprovação (e a do próprio admin): aprovar uma única vez
@@ -392,6 +430,7 @@ function render(){
   if (tab === "online") renderOnline(box, map, now);
   else if (tab === "pending") renderPending(box, now);
   else if (tab === "users") renderUsers(box, map, now);
+  else if (tab === "images") renderImageChats(box, map);
   else renderChats(box, map);
 }
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
@@ -433,6 +472,86 @@ function renderViewer(c, docs){
   if (near) box.scrollTop = box.scrollHeight;
 }
 $("btnBack").onclick = closeViewer;
+$("btnPhotos").onclick = () => { if (viewing) openGallery(viewing, "viewer"); };
+
+/* ---------- galeria de imagens de uma conversa ---------- */
+const GAL_PAGE = 40, GAL_WANT = 12, GAL_MAX_PAGES = 8;
+function openGallery(c, from){
+  galFrom = from;
+  const g = gal = { chat: c, last: null, done: false, loading: false, found: 0, scanned: 0 };
+  $("gTitle").textContent = chatTitle(byUid(), c);
+  $("gSub").textContent = "carregando…";
+  $("gGrid").textContent = "";
+  $("gMore").classList.add("hidden");
+  $("gBody").scrollTop = 0;
+  show("gallery");
+  loadImages(g);
+}
+function closeGallery(){
+  gal = null;
+  if (galFrom === "viewer" && viewing) show("viewer"); else { show("panel"); render(); }
+}
+async function loadImages(g){
+  if (!g || g.loading || g.done) return;
+  g.loading = true; $("gMore").disabled = true;
+  const col = collection(db, "chats", g.chat.id, "messages");
+  let fresh = 0, pages = 0;
+  try {
+    // lê as mensagens por páginas (da mais nova para a mais antiga) e guarda só as que têm foto
+    while (!g.done && fresh < GAL_WANT && pages < GAL_MAX_PAGES){
+      const q = g.last
+        ? query(col, orderBy("createdAt", "desc"), startAfter(g.last), limit(GAL_PAGE))
+        : query(col, orderBy("createdAt", "desc"), limit(GAL_PAGE));
+      const snap = await getDocs(q);
+      if (gal !== g) return;
+      pages++; g.scanned += snap.docs.length;
+      if (snap.docs.length) g.last = snap.docs[snap.docs.length - 1];
+      if (snap.docs.length < GAL_PAGE) g.done = true;
+      const map = byUid();
+      snap.docs.forEach(d => {
+        const m = d.data();
+        if (!okMsgImg(m.img)) return;
+        addThumb(g, m, map); fresh++; g.found++;
+      });
+    }
+  } catch { if (gal === g) emptyMsg($("gGrid"), "Não foi possível carregar as fotos. Tente de novo."); }
+  if (gal !== g) return;
+  g.loading = false;
+  $("gSub").textContent = `${g.found} foto(s) · ${g.scanned} mensagens verificadas` + (g.done ? "" : " · há mais antigas");
+  $("gMore").disabled = false;
+  $("gMore").classList.toggle("hidden", g.done);
+  if (g.done && !g.found) emptyMsg($("gGrid"), "Nenhuma foto nesta conversa.");
+}
+$("gMore").onclick = () => loadImages(gal);
+function addThumb(g, m, map){
+  const when = m.createdAt?.toDate?.() ?? new Date();
+  const b = document.createElement("button"); b.className = "thumb" + (m.expireAt ? " gone" : "");
+  const im = document.createElement("img"); im.alt = "Foto enviada"; im.decoding = "async";
+  const cap = document.createElement("span");
+  cap.textContent = (map.get(m.uid)?.nick || m.from || "?") + " · " + fmtDT(when) + (m.expireAt ? " · apagada" : "");
+  b.append(im, cap);
+  b.onclick = () => openLightbox(m.img);
+  $("gGrid").append(b);
+  queueThumb(im, m.img);
+}
+// miniaturas pequenas: o navegador não precisa manter dezenas de fotos grandes na tela (era isso que as fazia sumir)
+const thumbQ = []; let thumbBusy = false;
+function queueThumb(im, src){ thumbQ.push([im, src]); if (!thumbBusy) pumpThumbs(); }
+async function pumpThumbs(){
+  thumbBusy = true;
+  while (thumbQ.length){
+    const [im, src] = thumbQ.shift();
+    try {
+      const big = new Image(); big.src = src; await big.decode();
+      const S = 256, side = Math.min(big.naturalWidth, big.naturalHeight);
+      const c = document.createElement("canvas"); c.width = c.height = S;
+      c.getContext("2d").drawImage(big, (big.naturalWidth - side) / 2, (big.naturalHeight - side) / 2, side, side, 0, 0, S, S);
+      im.src = c.toDataURL("image/jpeg", 0.72);
+    } catch { im.src = src; }
+  }
+  thumbBusy = false;
+}
+$("gBack").onclick = closeGallery;
 $("btnWipeChat").onclick = async () => {
   if (!viewing || !confirm("Apagar esta conversa e todas as mensagens? Não dá para desfazer.")) return;
   const id = viewing.id;
@@ -494,6 +613,7 @@ history.replaceState({ base: 1 }, "");
 history.pushState({ app: 1 }, "");
 window.addEventListener("popstate", () => {
   if (!$("lightbox").classList.contains("hidden")) $("lightbox").click();
+  else if (!$("gallery").classList.contains("hidden")) closeGallery();
   else if (!$("viewer").classList.contains("hidden")) closeViewer();
   else { history.back(); return; }
   history.pushState({ app: 1 }, "");
