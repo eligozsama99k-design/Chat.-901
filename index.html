@@ -899,9 +899,9 @@ async function send(){
   catch { $("text").value = text; fitText(); alert("Não foi possível enviar. Tente novamente."); }
 }
 $("btnSend").onclick = send;
-// tocar em "enviar" não pode tirar o foco do campo (é isso que fazia o teclado sumir)
+// tocar em "enviar" não pode tirar o foco do campo (é isso que fazia o teclado sumir).
+// Atenção: NÃO bloquear "touchstart" aqui, pois isso cancela o clique no celular e o botão para de enviar.
 $("btnSend").addEventListener("mousedown", e => e.preventDefault());
-$("btnSend").addEventListener("touchstart", e => { if (document.activeElement === $("text")) e.preventDefault(); }, { passive: false });
 
 // tocar num lugar vazio da conversa fecha o teclado
 $("room").addEventListener("click", e => {
